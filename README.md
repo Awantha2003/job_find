@@ -2,6 +2,10 @@
 
 React/Vite dashboard with Supabase Auth, PostgreSQL, and a Supabase Edge Function collector. Users can browse jobs, view original job links, and privately track application statuses. Clicking a source link does not automatically mark a job applied.
 
+## Careers directory
+
+The [Careers directory](https://firststep-job-finder.vercel.app/#companies) lists 300 employer careers pages with source references and link-check status. Its data is stored in `src/companies.json` and can be browsed without an account. Employer pages in this directory open directly on the original site. Automated job collection coverage is listed below.
+
 ## Current coverage
 
 The live collector supports **Lanka.dev** only. It checks the upstream robots.txt, reads public jobs, excludes obvious senior roles, and shows experience-unclear jobs as `Unspecified`. Other company careers pages and job boards need individual, permitted adapters; they are not automatically monitored. Descriptions are a best-effort text extract and the original listing is authoritative. Last seen and source errors are tracked; a job is marked unknown rather than closed when it goes missing.
