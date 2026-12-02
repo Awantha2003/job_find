@@ -1,25 +1,165 @@
-import React, {useEffect,useMemo,useState} from 'react';
+import React, {useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createClient} from '@supabase/supabase-js';
-import { Search, BriefcaseBusiness, Bookmark, LayoutGrid, SlidersHorizontal, MapPin, ExternalLink, ArrowUpRight, X, LogOut, ChevronDown, RefreshCw, Check, Sparkles, Menu, Clock3, Mail, LockKeyhole, CircleHelp } from 'lucide-react';
+import { Search, BriefcaseBusiness, Bookmark, LayoutGrid, SlidersHorizontal, MapPin, ExternalLink, ArrowUpRight, X, LogOut, ChevronDown, RefreshCw, Check, Sparkles, Menu, Clock3, Mail, LockKeyhole } from 'lucide-react';
 import './style.css';
 const URL=import.meta.env.VITE_SUPABASE_URL || 'https://mgxawilhnlewsckefqdl.supabase.co';
 const KEY=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_d6sNyhgDVuU6pKce_SLXdw_HTDlJaya';
 const db=createClient(URL,KEY);
 const states=[['not_applied','Not applied'],['saved','Saved'],['applied','Applied'],['interview','Interview'],['rejected','Rejected'],['offer','Offer']];
+const emptyMarks = {};
+const applicationStatuses = new Set(['applied', 'interview', 'rejected', 'offer']);
+const jobLocation = job => job.location?.trim() || 'Location unspecified';
 const age=(d)=>{if(!d)return 'Not checked yet';const n=Math.max(0,Math.floor((Date.now()-new Date(d).getTime())/60000));return n<1?'Just now':n<60?`${n}m ago`:n<1440?`${Math.floor(n/60)}h ago`:`${Math.floor(n/1440)}d ago`};
 const initials=(s)=>s?.replace(/[^a-z0-9 ]/gi,'').split(' ').filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()||'J';
 function App(){
- const [jobs,setJobs]=useState([]),[sources,setSources]=useState([]),[marks,setMarks]=useState({}),[user,setUser]=useState(null),[auth,setAuth]=useState(''),[query,setQuery]=useState(''),[level,setLevel]=useState('All levels'),[category,setCategory]=useState('All roles'),[tab,setTab]=useState('discover'),[selected,setSelected]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[authError,setAuthError]=useState(''),[notice,setNotice]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[busy,setBusy]=useState(false),[menu,setMenu]=useState(false);
+ const [jobs,setJobs]=useState([]),[sources,setSources]=useState([]),[tracker,setTracker]=useState(null),[user,setUser]=useState(null),[auth,setAuth]=useState(''),[query,setQuery]=useState(''),[level,setLevel]=useState('All levels'),[category,setCategory]=useState('All roles'),[tab,setTab]=useState('discover'),[selected,setSelected]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[authError,setAuthError]=useState(''),[notice,setNotice]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[busy,setBusy]=useState(false),[menu,setMenu]=useState(false);
+ const [location, setLocation] = useState('');
+ const [applicationStatus, setApplicationStatus] = useState('');
+ const [trackerError, setTrackerError] = useState('');
+ const [trackerRetry, setTrackerRetry] = useState(0);
+ const [pendingJobs, setPendingJobs] = useState(new Set());
+ const writes = useRef(new Set());
+ const userId = user?.id;
+ const currentTracker = tracker?.userId === userId ? tracker : null;
+ const marks = currentTracker?.marks || emptyMarks;
  useEffect(()=>{db.auth.getSession().then(({data})=>setUser(data.session?.user||null));const {data:{subscription}}=db.auth.onAuthStateChange((_e,session)=>setUser(session?.user||null));return()=>subscription.unsubscribe()},[]);
  async function load(){setLoading(true);setError('');const [j,s]=await Promise.all([db.from('jf_jobs').select('*').neq('status','closed').order('first_seen',{ascending:false}).limit(500),db.from('jf_sources').select('*').order('name')]);if(j.error)setError('Could not load jobs. Please try again later.');else setJobs(j.data||[]);if(!s.error)setSources(s.data||[]);setLoading(false)}
  useEffect(()=>{load();const id=setInterval(load,300000);return()=>clearInterval(id)},[]);
- useEffect(()=>{if(!user){setMarks({});return}db.from('jf_applications').select('*').then(({data,error})=>{if(error){setError('Could not load your application tracker.');return}setMarks(Object.fromEntries((data||[]).map(x=>[x.job_id,x])))})},[user]);
- const visible=useMemo(()=>jobs.filter(j=>{const text=`${j.title} ${j.company} ${j.location||''} ${j.description||''}`.toLowerCase();const q=query.trim().toLowerCase();const l=level==='All levels'||(j.level||'Unspecified')===level;const c=category==='All roles'||j.category===category;const status=marks[j.id]?.status;const t=tab==='discover'||(tab==='saved'&&status==='saved')||(tab==='applied'&&['applied','interview','rejected','offer'].includes(status));return (!q||text.includes(q))&&l&&c&&t}),[jobs,query,level,category,tab,marks]);
- async function setStatus(j,status){if(!user){setAuth('signin');return}const old=marks[j.id];const item={user_id:user.id,job_id:j.id,status,notes:old?.notes||'',updated_at:new Date().toISOString()};const {error}=await db.from('jf_applications').upsert(item,{onConflict:'user_id,job_id'});if(error){setNotice('Could not save. Please try again.');return}setMarks(x=>({...x,[j.id]:item}));setNotice(status==='not_applied'?'Application status cleared.':`Marked as ${states.find(x=>x[0]===status)?.[1]}.`);setTimeout(()=>setNotice(''),3000)}
+ useEffect(() => {
+  if (!userId) {
+   setTracker(null);
+   setTrackerError('');
+   return;
+  }
+  let cancelled = false;
+  setTrackerError('');
+  db.from('jf_applications')
+   .select('job_id,status,job:jf_jobs(*)')
+   .eq('user_id', userId)
+   .then(({data, error}) => {
+    if (cancelled) return;
+    if (error) {
+     setTrackerError('Could not load your application tracker.');
+     return;
+    }
+    setTracker({userId, marks: Object.fromEntries(data.map(item => [item.job_id, item]))});
+   });
+  return () => { cancelled = true; };
+ }, [userId, trackerRetry]);
+
+ const trackedJobs = useMemo(() => Object.values(marks)
+  .filter(item => item.job && item.status !== 'not_applied')
+  .map(item => item.job)
+  .sort((a, b) => Date.parse(b.first_seen) - Date.parse(a.first_seen)), [marks]);
+ const currentJobs = useMemo(() => {
+  if (tab === 'discover') return jobs;
+  return trackedJobs.filter(job => tab === 'saved'
+   ? marks[job.id].status === 'saved'
+   : applicationStatuses.has(marks[job.id].status));
+ }, [jobs, marks, tab, trackedJobs]);
+
+ const locations = useMemo(() => [...new Set(currentJobs.map(jobLocation))]
+  .sort((a, b) => a.localeCompare(b)), [currentJobs]);
+ const searchTerms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+ const hasFilters = Boolean(searchTerms.length || location || applicationStatus
+  || level !== 'All levels' || category !== 'All roles');
+ const visible = currentJobs.filter(job => {
+  const text = [job.title, job.company, job.location, job.description, job.category, job.level]
+   .join(' ').toLowerCase();
+  return searchTerms.every(term => text.includes(term))
+   && (level === 'All levels' || (job.level || 'Unspecified') === level)
+   && (category === 'All roles' || (job.category || 'Other IT') === category)
+   && (!location || jobLocation(job) === location)
+   && (!applicationStatus || marks[job.id]?.status === applicationStatus);
+ });
+
+ function clearFilters() {
+  setQuery('');
+  setCategory('All roles');
+  setLevel('All levels');
+  setLocation('');
+  setApplicationStatus('');
+ }
+
+ function openTab(nextTab) {
+  if (nextTab !== tab) clearFilters();
+  setTab(nextTab);
+  setMenu(false);
+ }
+
+ async function setStatus(job, status) {
+  if (!userId) {
+   setAuth('signin');
+   return;
+  }
+  if (!currentTracker || marks[job.id]?.status === status) return;
+  const writeKey = `${userId}:${job.id}`;
+  if (writes.current.has(writeKey)) return;
+  writes.current.add(writeKey);
+  setPendingJobs(new Set(writes.current));
+  const item = {user_id: userId, job_id: job.id, status, updated_at: new Date().toISOString()};
+  try {
+   const {error} = await db.from('jf_applications').upsert(item, {onConflict: 'user_id,job_id'});
+   if (error) throw error;
+   setTracker(previous => previous?.userId === userId ? {
+    userId,
+    marks: {...previous.marks, [job.id]: {...previous.marks[job.id], ...item, job}},
+   } : previous);
+   setNotice(status === 'not_applied' ? 'Application status cleared.'
+    : `Marked as ${states.find(([value]) => value === status)[1]}.`);
+  } catch {
+   setNotice('Could not save. Please try again.');
+  } finally {
+   writes.current.delete(writeKey);
+   setPendingJobs(new Set(writes.current));
+  }
+ }
+
+ useEffect(() => {
+  if (!notice) return;
+  const timer = setTimeout(() => setNotice(''), 3000);
+  return () => clearTimeout(timer);
+ }, [notice]);
+
+ function statusPending(job) {
+  return Boolean(userId && (!currentTracker || pendingJobs.has(`${userId}:${job.id}`)));
+ }
+
  async function submit(e){e.preventDefault();setBusy(true);setAuthError('');const {data,error}=auth==='signup'?await db.auth.signUp({email,password,options:{emailRedirectTo:window.location.origin}}):await db.auth.signInWithPassword({email,password});setBusy(false);if(error){setAuthError(error.message);return}if(auth==='signup'&&!data.session){setAuthError('Account created! Check your email for a confirmation link, then sign in.');return}setAuth('');setPassword('')}
- const saved=Object.values(marks).filter(x=>x.status==='saved').length,applied=Object.values(marks).filter(x=>['applied','interview','rejected','offer'].includes(x.status)).length;
+ const saved=Object.values(marks).filter(x=>x.status==='saved').length,applied=Object.values(marks).filter(x=>applicationStatuses.has(x.status)).length;
  const activeSource=sources.find(x=>x.last_success);const sourceTime=activeSource?.last_success;
- return <div className="app"><aside className={'sidebar '+(menu?'show':'')}><div className="brand"><span className="brandmark"><span>✳</span></span><span>firststep<small>YOUR CAREER, IN MOTION</small></span></div><div className="navcaption">WORKSPACE</div><nav><button className={tab==='discover'?'active':''} onClick={()=>{setTab('discover');setMenu(false)}}><LayoutGrid size={18}/> Discover jobs <span>⌘</span></button><button className={tab==='saved'?'active':''} onClick={()=>{setTab('saved');setMenu(false)}}><Bookmark size={18}/> Saved jobs <b>{saved}</b></button><button className={tab==='applied'?'active':''} onClick={()=>{setTab('applied');setMenu(false)}}><BriefcaseBusiness size={18}/> Applications <b>{applied}</b></button></nav><div className="sidebar-card"><div className="spark"><Sparkles size={17}/></div><strong>Small steps.<br/>Big beginnings.</strong><p>Your next opportunity is closer than you think.</p><span>Made for your first move ✨</span></div><div className="sidebottom"><div className="avatar">{user?initials(user.email):'✳'}</div><div><strong>{user?user.email.split('@')[0]:'Your workspace'}</strong><small>{user?user.email:'Sign in to save progress'}</small></div>{user?<button aria-label="Sign out" onClick={()=>db.auth.signOut()}><LogOut size={17}/></button>:null}</div></aside><main className="main"><header><button className="mobile-menu icon" aria-label="Open menu" onClick={()=>setMenu(!menu)}><Menu/></button><div className="breadcrumb">Workspace <span>/</span> <strong>{tab==='discover'?'Discover jobs':tab==='saved'?'Saved jobs':'Applications'}</strong></div><div className="header-right"><span className="live"><i/> {sourceTime?'Sources connected':'Getting started'}</span>{user?<button className="account" onClick={()=>db.auth.signOut()}>Sign out <LogOut size={15}/></button>:<button className="account" onClick={()=>setAuth('signin')}>Sign in <ArrowUpRight size={16}/></button>}</div></header><div className="content"><div className="intro"><div><div className="eyebrow"><span/> THE NEXT CHAPTER STARTS HERE</div><h1>Find your place <em>in tech.</em></h1><p>Early-career opportunities, all in one place. Less searching,<br className="desktop"/> more taking the next step.</p><div className="intro-actions"><button className="primary" onClick={()=>document.getElementById('jobs').scrollIntoView({behavior:'smooth'})}>Explore opportunities <ArrowUpRight size={17}/></button><span><span className="tinyavatars"><i>A</i><i>S</i><i>K</i></span> Built for Sri Lanka’s next generation</span></div></div><div className="hero-art" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="hero-star">✳</div><div className="float-card"><span>✦</span><div><strong>Your next move</strong><small>is out there</small></div></div><div className="float-pill">✧ &nbsp; YOU’VE GOT THIS</div></div></div><div className="stats"><div><span className="stat-icon violet"><BriefcaseBusiness size={18}/></span><div><strong>{jobs.length.toString().padStart(2,'0')}</strong><small>Open opportunities</small></div></div><div><span className="stat-icon mint"><Bookmark size={18}/></span><div><strong>{saved.toString().padStart(2,'0')}</strong><small>Saved for later</small></div></div><div><span className="stat-icon yellow"><Check size={19}/></span><div><strong>{applied.toString().padStart(2,'0')}</strong><small>Applications tracked</small></div></div><div className="refresh-stat"><span className="stat-icon pale"><RefreshCw size={18}/></span><div><strong>{sourceTime?age(sourceTime):'—'}</strong><small>Last source update</small></div></div></div><section className="jobs-section" id="jobs"><div className="section-title"><div><div className="eyebrow muted">CURATED FOR YOUR NEXT MOVE</div><h2>{tab==='discover'?'Explore opportunities':tab==='saved'?'Saved opportunities':'Your applications'} <span>✳</span></h2><p>{tab==='discover'?'A little closer to your first big opportunity.':'Keep track of the roles that matter to you.'}</p></div><div className="results-pill">{visible.length} {visible.length===1?'opportunity':'opportunities'}</div></div><div className="filters"><label className="search"><Search size={19}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search by role, company, or keyword..."/></label><label className="select-wrap"><SlidersHorizontal size={16}/><select value={category} onChange={e=>setCategory(e.target.value)}><option>All roles</option>{['Software Engineering','Quality Assurance','IT Support','Data & Analytics','Business Analysis','Other IT'].map(x=><option key={x}>{x}</option>)}</select><ChevronDown size={15}/></label><label className="select-wrap"><select value={level} onChange={e=>setLevel(e.target.value)}>{['All levels','Internship','Entry level','Associate','Unspecified'].map(x=><option key={x}>{x}</option>)}</select><ChevronDown size={15}/></label></div><div className="list-head"><span>OPPORTUNITY</span><span>LOCATION</span><span>POSTED / FOUND</span><span></span></div>{error&&<div className="notice error">{error}</div>}{loading?<div className="empty"><RefreshCw className="spin"/><h3>Finding opportunities...</h3><p>Getting the latest jobs for you.</p></div>:visible.length===0?<div className="empty"><div className="empty-icon"><Search size={25}/></div><h3>{jobs.length?'No opportunities found':'Your job feed is getting ready'}</h3><p>{jobs.length?'Try a different keyword or clear your filters.':'Jobs will appear here after the first successful source check.'}</p>{jobs.length?<button onClick={()=>{setQuery('');setCategory('All roles');setLevel('All levels');setTab('discover')}}>Clear filters</button>:<small>Last successful source update: {sourceTime?age(sourceTime):'Not yet available'}</small>}</div>:<div className="job-list">{visible.map((j,i)=><div className="job-row" key={j.id}><button className="job-main" onClick={()=>setSelected(j)}><span className={'company-icon color'+i%5}>{initials(j.company)}</span><span><strong>{j.title}</strong><small>{j.company} <span>·</span> {j.level||'Unspecified'}</small></span></button><div className="job-location"><MapPin size={15}/>{j.location||'Sri Lanka / not specified'}</div><div className="job-time"><Clock3 size={15}/>{age(j.first_seen)}</div><div className="row-actions"><button aria-label="Save job" className={marks[j.id]?.status==='saved'?'saved':''} onClick={()=>setStatus(j,marks[j.id]?.status==='saved'?'not_applied':'saved')}><Bookmark size={18}/></button><button aria-label="View job details" onClick={()=>setSelected(j)}><ArrowUpRight size={19}/></button></div></div>)}</div>}<div className="footnote"><span><i/> {sourceTime?`Last successful update ${age(sourceTime)}`:'Awaiting first successful update'}</span><span>Jobs link back to their original source <ArrowUpRight size={14}/></span></div></section><footer><span>© {new Date().getFullYear()} firststep. Made for what’s next.</span><span>Built with purpose, for Sri Lanka ♡</span></footer></div></main>{notice&&<div className="toast">{notice}</div>}{selected&&<div className="overlay" onClick={()=>setSelected(null)}><div className="drawer" onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true"><button className="close" onClick={()=>setSelected(null)} aria-label="Close"><X/></button><span className="company-icon color0 large">{initials(selected.company)}</span><div className="eyebrow muted">{selected.company}</div><h2>{selected.title}</h2><div className="detail-meta"><span><MapPin size={15}/>{selected.location||'Not specified'}</span><span><Clock3 size={15}/>Found {age(selected.first_seen)}</span></div><div className="badges"><span>{selected.level||'Unspecified'}</span><span>{selected.category||'Other IT'}</span><span>{selected.status}</span></div><hr/><h3>About this opportunity</h3><p className="description">{selected.description||'The full job description is available on the original job page.'}</p><p className="detail-source">Source: {selected.source} · Last seen {age(selected.last_seen)}</p><label className="status-label">Your application status<select value={marks[selected.id]?.status||'not_applied'} onChange={e=>setStatus(selected,e.target.value)}>{states.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><a className="primary apply" href={selected.apply_url||selected.job_url} target="_blank" rel="noopener noreferrer">View original job <ExternalLink size={17}/></a><small className="apply-help">Opening the job doesn’t automatically mark it as applied.</small></div></div>}{auth&&<div className="overlay" onClick={()=>{setAuth('');setAuthError('')}}><div className="modal" onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true"><button className="close" onClick={()=>{setAuth('');setAuthError('')}} aria-label="Close"><X/></button><div className="brandmark modal-logo">✳</div><h2>{auth==='signup'?'Start your journey.':'Welcome back.'}</h2><p>{auth==='signup'?'Create an account to save jobs and track your applications.':'Sign in to pick up where you left off.'}</p><form onSubmit={submit}><label>Email address<div><Mail size={17}/><input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></div></label><label>Password<div><LockKeyhole size={17}/><input required minLength={6} type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters"/></div></label>{authError&&<p className="form-message">{authError}</p>}<button className="primary" disabled={busy}>{busy?'Please wait…':auth==='signup'?'Create account':'Sign in'} <ArrowUpRight size={17}/></button></form><p className="authswitch">{auth==='signup'?'Already have an account?':'New here?'} <button onClick={()=>{setAuth(auth==='signup'?'signin':'signup');setAuthError('')}}>{auth==='signup'?'Sign in':'Create account'}</button></p></div></div>}</div>
+ return <div className="app"><aside className={'sidebar '+(menu?'show':'')}><div className="brand"><span className="brandmark"><span>✳</span></span><span>firststep<small>YOUR CAREER, IN MOTION</small></span></div><div className="navcaption">WORKSPACE</div><nav><button className={tab==='discover'?'active':''} onClick={()=>openTab('discover')}><LayoutGrid size={18}/> Discover jobs <span>⌘</span></button><button className={tab==='saved'?'active':''} onClick={()=>openTab('saved')}><Bookmark size={18}/> Saved jobs <b>{saved}</b></button><button className={tab==='applied'?'active':''} onClick={()=>openTab('applied')}><BriefcaseBusiness size={18}/> Applications <b>{applied}</b></button></nav><div className="sidebar-card"><div className="spark"><Sparkles size={17}/></div><strong>Small steps.<br/>Big beginnings.</strong><p>Your next opportunity is closer than you think.</p><span>Made for your first move ✨</span></div><div className="sidebottom"><div className="avatar">{user?initials(user.email):'✳'}</div><div><strong>{user?user.email.split('@')[0]:'Your workspace'}</strong><small>{user?user.email:'Sign in to save progress'}</small></div>{user?<button aria-label="Sign out" onClick={()=>db.auth.signOut()}><LogOut size={17}/></button>:null}</div></aside><main className="main"><header><button className="mobile-menu icon" aria-label="Open menu" onClick={()=>setMenu(!menu)}><Menu/></button><div className="breadcrumb">Workspace <span>/</span> <strong>{tab==='discover'?'Discover jobs':tab==='saved'?'Saved jobs':'Applications'}</strong></div><div className="header-right"><span className="live"><i/> {sourceTime?'Sources connected':'Getting started'}</span>{user?<button className="account" onClick={()=>db.auth.signOut()}>Sign out <LogOut size={15}/></button>:<button className="account" onClick={()=>setAuth('signin')}>Sign in <ArrowUpRight size={16}/></button>}</div></header><div className="content"><div className="intro"><div><div className="eyebrow"><span/> THE NEXT CHAPTER STARTS HERE</div><h1>Find your place <em>in tech.</em></h1><p>Early-career opportunities, all in one place. Less searching,<br className="desktop"/> more taking the next step.</p><div className="intro-actions"><button className="primary" onClick={()=>document.getElementById('jobs').scrollIntoView({behavior:'smooth'})}>Explore opportunities <ArrowUpRight size={17}/></button><span><span className="tinyavatars"><i>A</i><i>S</i><i>K</i></span> Built for Sri Lanka’s next generation</span></div></div><div className="hero-art" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="hero-star">✳</div><div className="float-card"><span>✦</span><div><strong>Your next move</strong><small>is out there</small></div></div><div className="float-pill">✧ &nbsp; YOU’VE GOT THIS</div></div></div><div className="stats"><div><span className="stat-icon violet"><BriefcaseBusiness size={18}/></span><div><strong>{jobs.length.toString().padStart(2,'0')}</strong><small>Open opportunities</small></div></div><div><span className="stat-icon mint"><Bookmark size={18}/></span><div><strong>{saved.toString().padStart(2,'0')}</strong><small>Saved for later</small></div></div><div><span className="stat-icon yellow"><Check size={19}/></span><div><strong>{applied.toString().padStart(2,'0')}</strong><small>Applications tracked</small></div></div><div className="refresh-stat"><span className="stat-icon pale"><RefreshCw size={18}/></span><div><strong>{sourceTime?age(sourceTime):'—'}</strong><small>Last source update</small></div></div></div><section className="jobs-section" id="jobs"><div className="section-title"><div><div className="eyebrow muted">CURATED FOR YOUR NEXT MOVE</div><h2>{tab==='discover'?'Explore opportunities':tab==='saved'?'Saved opportunities':'Your applications'} <span>✳</span></h2><p>{tab==='discover'?'A little closer to your first big opportunity.':'Keep track of the roles that matter to you.'}</p></div><div className="results-pill" aria-live="polite">{visible.length} {visible.length===1?'opportunity':'opportunities'}</div></div><div className="filters"><label className="search"><Search size={19}/><input aria-label="Search jobs" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search by role, company, or keyword..."/></label><label className="select-wrap"><SlidersHorizontal size={16}/><select aria-label="Role category" value={category} onChange={e=>setCategory(e.target.value)}><option>All roles</option>{['Software Engineering','Quality Assurance','IT Support','Data & Analytics','Business Analysis','Other IT'].map(x=><option key={x}>{x}</option>)}</select><ChevronDown size={15}/></label><label className="select-wrap"><select aria-label="Experience level" value={level} onChange={e=>setLevel(e.target.value)}>{['All levels','Internship','Entry level','Associate','Unspecified'].map(x=><option key={x}>{x}</option>)}</select><ChevronDown size={15}/></label>
+  <label className="select-wrap"><MapPin size={16}/><select aria-label="Location" value={location} onChange={e=>setLocation(e.target.value)}>
+   <option value="">All locations</option>
+   {location && !locations.includes(location) && <option>{location}</option>}
+   {locations.map(value => <option key={value}>{value}</option>)}
+  </select><ChevronDown size={15}/></label>
+  {tab === 'applied' && <label className="select-wrap"><select aria-label="Filter by application status" value={applicationStatus} onChange={e=>setApplicationStatus(e.target.value)}>
+   <option value="">All statuses</option>
+   {states.filter(([value]) => applicationStatuses.has(value)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+  </select><ChevronDown size={15}/></label>}
+  {hasFilters && <button className="clear-filters" onClick={clearFilters}>Clear filters</button>}
+ </div><div className="list-head"><span>OPPORTUNITY</span><span>LOCATION</span><span>POSTED / FOUND</span><span></span></div>{trackerError && userId && <div className="notice error" role="alert">{trackerError} <button onClick={()=>setTrackerRetry(value=>value+1)}>Retry</button></div>}
+ {tab === 'discover' && error && <div className="notice error" role="alert">{error} <button onClick={load}>Retry</button></div>}
+ {(tab === 'discover' ? loading && !jobs.length : userId && !currentTracker && !trackerError)
+  ? <div className="empty" role="status"><RefreshCw className="spin"/><h3>Loading opportunities…</h3></div>
+  : visible.length === 0
+  ? <div className="empty">
+   <div className="empty-icon"><Search size={25}/></div>
+   {tab !== 'discover' && !userId ? <>
+    <h3>Sign in to view {tab === 'saved' ? 'saved jobs' : 'applications'}</h3>
+    <button onClick={()=>setAuth('signin')}>Sign in</button>
+   </> : hasFilters ? <>
+    <h3>No matching opportunities</h3><p>Try a different keyword or clear your filters.</p>
+   </> : tab !== 'discover' ? <>
+    <h3>{tab === 'saved' ? 'No saved jobs yet' : 'No applications tracked yet'}</h3>
+    <p>{tab === 'saved' ? 'Bookmark jobs to come back to them.' : 'Open a job and update its application status to track it here.'}</p>
+    <button onClick={()=>openTab('discover')}>Discover jobs</button>
+   </> : <h3>{error ? 'Job feed unavailable' : 'No opportunities in the feed yet'}</h3>}
+  </div>:<div className="job-list">{visible.map((j,i)=><div className="job-row" key={j.id}><button className="job-main" onClick={()=>setSelected(j)}><span className={'company-icon color'+i%5}>{initials(j.company)}</span><span><strong>{j.title}</strong><small>{j.company} <span>·</span> {j.level||'Unspecified'}
+  {tab === 'applied' && <> <span>·</span> {states.find(([value]) => value === marks[j.id]?.status)?.[1]}</>}
+  {j.status === 'closed' && <> <span>·</span> Closed</>}
+ </small></span></button><div className="job-location"><MapPin size={15}/>{jobLocation(j)}</div><div className="job-time"><Clock3 size={15}/>{age(j.first_seen)}</div><div className="row-actions">{!applicationStatuses.has(marks[j.id]?.status) && <button aria-label={marks[j.id]?.status==='saved'?'Remove saved job':'Save job'} aria-pressed={marks[j.id]?.status==='saved'} disabled={statusPending(j)} className={marks[j.id]?.status==='saved'?'saved':''} onClick={()=>setStatus(j,marks[j.id]?.status==='saved'?'not_applied':'saved')}><Bookmark size={18}/></button>}<button aria-label="View job details" onClick={()=>setSelected(j)}><ArrowUpRight size={19}/></button></div></div>)}</div>}<div className="footnote"><span><i/> {sourceTime?`Last successful update ${age(sourceTime)}`:'Awaiting first successful update'}</span><span>Jobs link back to their original source <ArrowUpRight size={14}/></span></div></section><footer><span>© {new Date().getFullYear()} firststep. Made for what’s next.</span><span>Built with purpose, for Sri Lanka ♡</span></footer></div></main>{notice&&<div className="toast" role="status">{notice}</div>}{selected&&<div className="overlay" onClick={()=>setSelected(null)}><div className="drawer" onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true"><button className="close" onClick={()=>setSelected(null)} aria-label="Close"><X/></button><span className="company-icon color0 large">{initials(selected.company)}</span><div className="eyebrow muted">{selected.company}</div><h2>{selected.title}</h2><div className="detail-meta"><span><MapPin size={15}/>{selected.location||'Not specified'}</span><span><Clock3 size={15}/>Found {age(selected.first_seen)}</span></div><div className="badges"><span>{selected.level||'Unspecified'}</span><span>{selected.category||'Other IT'}</span><span>{selected.status}</span></div><hr/><h3>About this opportunity</h3><p className="description">{selected.description||'The full job description is available on the original job page.'}</p><p className="detail-source">Source: {selected.source} · Last seen {age(selected.last_seen)}</p><label className="status-label">Your application status<select disabled={statusPending(selected)} value={marks[selected.id]?.status||'not_applied'} onChange={e=>setStatus(selected,e.target.value)}>{states.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><a className="primary apply" href={selected.apply_url||selected.job_url} target="_blank" rel="noopener noreferrer">View original job <ExternalLink size={17}/></a><small className="apply-help">Opening the job doesn’t automatically mark it as applied.</small></div></div>}{auth&&<div className="overlay" onClick={()=>{setAuth('');setAuthError('')}}><div className="modal" onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true"><button className="close" onClick={()=>{setAuth('');setAuthError('')}} aria-label="Close"><X/></button><div className="brandmark modal-logo">✳</div><h2>{auth==='signup'?'Start your journey.':'Welcome back.'}</h2><p>{auth==='signup'?'Create an account to save jobs and track your applications.':'Sign in to pick up where you left off.'}</p><form onSubmit={submit}><label>Email address<div><Mail size={17}/><input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></div></label><label>Password<div><LockKeyhole size={17}/><input required minLength={6} type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters"/></div></label>{authError&&<p className="form-message">{authError}</p>}<button className="primary" disabled={busy}>{busy?'Please wait…':auth==='signup'?'Create account':'Sign in'} <ArrowUpRight size={17}/></button></form><p className="authswitch">{auth==='signup'?'Already have an account?':'New here?'} <button onClick={()=>{setAuth(auth==='signup'?'signin':'signup');setAuthError('')}}>{auth==='signup'?'Sign in':'Create account'}</button></p></div></div>}</div>
 }
 createRoot(document.getElementById('root')).render(<App/>);
