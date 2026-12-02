@@ -96,6 +96,7 @@ values
   ('itpro_internships', 'ITPro.lk internships', 'https://itpro.lk/jobs/internship/', 'itpro', 0, true, 'pending'),
   ('itpro_software', 'ITPro.lk software engineering', 'https://itpro.lk/jobs/software-engineering/', 'itpro', 0, true, 'pending'),
   ('intern_lk', 'intern.lk', 'https://intern.lk/internships/it-software', 'intern_board', 0, true, 'pending'),
+  ('rekiya', 'Rekiya', 'https://vacancyfinder.github.io/llms-full.txt', 'rekiya', 0, true, 'pending'),
   ('intern_lk_rss', 'intern.lk newest', 'https://intern.lk/api/public/jobs.rss', 'intern_rss', 0, true, 'pending')
 on conflict (id) do update
 set name=excluded.name,url=excluded.url,scan_method=excluded.scan_method,

@@ -65,3 +65,22 @@ export function parseInternRSS(xml: string, base: string): BoardJob[] {
     }];
   });
 }
+
+export function parseRekiya(markdown: string, base: string): BoardJob[] {
+  const origin = new URL(base).origin;
+  const sriLanka = /sri lanka|colombo|kandy|galle|jaffna|battaramulla|malabe|kotte|negombo|moratuwa|kurunegala|katunayake|ratmalana|nawala|nugegoda|dehiwala/i;
+  return markdown.split(/\r?\n/).flatMap(line => {
+    const match = line.match(/^- \[(.+?)\]\((https:\/\/[^ )]+)\) — (.+)$/);
+    if (!match) return [];
+    const [, title, target, metadata] = match;
+    const url = new URL(target);
+    if (url.origin !== origin || !url.pathname.startsWith('/job/')) return [];
+    const [company, location, ...tags] = metadata.split(' · ');
+    if (!company || !sriLanka.test(location || '') || tags.some(tag => /^(senior|lead|principal)$/i.test(tag))) return [];
+    const date = tags.find(tag => /^posted \d{4}-\d{2}-\d{2}$/.test(tag))?.slice(7);
+    return [{
+      title, company, location, url: url.href, date,
+      earlyCareerBoard: tags.some(tag => /^(intern|junior|entry level|graduate|trainee)$/i.test(tag)),
+    }];
+  });
+}

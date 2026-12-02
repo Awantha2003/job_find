@@ -90,7 +90,7 @@ function App(){
   .map(item => item.job)
   .sort((a, b) => Date.parse(b.first_seen) - Date.parse(a.first_seen)), [marks]);
  const currentJobs = useMemo(() => {
-  if (tab === 'discover') return jobs;
+  if (tab === 'discover') return jobs.filter(job => !applicationStatuses.has(marks[job.id]?.status));
   return trackedJobs.filter(job => tab === 'saved'
    ? marks[job.id].status === 'saved'
    : applicationStatuses.has(marks[job.id].status));

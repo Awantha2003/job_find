@@ -9,6 +9,7 @@ Firststep displays individual, Sri Lanka-relevant tech internships, associate po
 - **Lanka.dev** runs through the existing `collect-jobs` function.
 - **ITPro.lk** is checked through its public jobs, internship and software engineering listings.
 - **intern.lk** is checked through its public IT/software listing and newest-jobs RSS feed.
+- **Rekiya** is checked through its public job feed and supplies Sri Lanka-based early-career listings.
 - **Employer career portals** are checked through structured job postings and supported job-detail links. The workbook supplies 62 direct careers/ATS URLs. Another 29 employers were matched to previously checked public careers pages. The remaining search-result fallbacks need a direct employer URL or permitted feed before they can be monitored.
 - **TopJobs.lk** is recorded as restricted pending a verified automated-access policy or permitted feed.
 
@@ -19,6 +20,10 @@ Supabase Cron starts each batch on a five-minute schedule. Per-source access rul
 1. Apply `supabase/job-feed.sql` and `supabase/job-feed-sources.sql` after the base schema. A second project may use its own approved source list.
 2. Set `firststep_collector_secret` in Supabase Vault. Deploy `supabase/functions/scan-sources` with platform JWT verification disabled so it can authenticate the scheduler using the Vault-backed request header. The RPC that checks this header is executable only by the service role.
 3. Apply `supabase/schedule-job-feed.sql` for the target project URL. The schedule invokes the worker while the website is closed.
+
+### Telegram job alerts
+
+Run `supabase/telegram-alerts.sql` on the existing Supabase project. Start the bot in Telegram, then set `firststep_telegram_bot_token` and `firststep_telegram_chat_id` in Supabase Vault. Use a newly issued bot token and the numeric chat ID returned by Telegram after sending `/start`. The scheduler sends newly found vacancies with the application link and skips listings already in the feed when alerts are configured.
 
 ## Local setup
 

@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.95.3';
 import * as cheerio from 'npm:cheerio@1.0.0/slim';
 import robotsParserModule from 'npm:robots-parser@3.0.1';
-import { parseITPro, parseInternLK, parseInternRSS, type BoardJob } from './boards.ts';
+import { parseITPro, parseInternLK, parseInternRSS, parseRekiya, type BoardJob } from './boards.ts';
 // The platform injects this server-only key into Edge Functions at runtime.
 const robotsParser = robotsParserModule as unknown as (url:string,rules:string) => {
  isAllowed(url:string,agent:string):boolean|undefined;
@@ -97,11 +97,11 @@ async function scan(db:any,s:Source){const stamp=new Date().toISOString();let st
  if(s.scan_method==='itpro') await new Promise(resolve=>setTimeout(resolve,10000));
  const {r,txt}=await get(s.url,allowed);
  if(new URL(r.url).origin!==origin)throw new Error('Unexpected source host');
- if (s.scan_method==='itpro'||s.scan_method==='intern_board'||s.scan_method==='intern_rss') {
-  const parse=s.scan_method==='itpro'?parseITPro:s.scan_method==='intern_board'?parseInternLK:parseInternRSS;
+ if (s.scan_method==='itpro'||s.scan_method==='intern_board'||s.scan_method==='intern_rss'||s.scan_method==='rekiya') {
+  const parse=s.scan_method==='itpro'?parseITPro:s.scan_method==='intern_board'?parseInternLK:s.scan_method==='rekiya'?parseRekiya:parseInternRSS;
   const boardRows=parse(txt,s.url);
   if(!boardRows.length)throw new Error('No recognizable job rows');
-  const canonicalSource=s.scan_method.startsWith('intern_')?{...s,id:'intern_lk'}:{...s,id:'itpro'};
+  const canonicalSource=s.scan_method.startsWith('intern_')?{...s,id:'intern_lk'}:s.scan_method==='itpro'?{...s,id:'itpro'}:s;
   jobs=boardRows.map(j=>fromBoard(j,canonicalSource,stamp)).filter((j):j is Job=>j!==null);
   await storeJobs(db,jobs);
   const {error:e}=await db.from('jf_sources').update({last_checked:stamp,last_success:stamp,state:'ok',error:null,count:jobs.length}).eq('id',s.id);
