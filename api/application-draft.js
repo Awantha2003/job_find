@@ -70,7 +70,7 @@ export default async function handler(req, res) {
     if (jobError) return res.status(502).json({error: 'Could not load the vacancy.'});
     if (!job) return res.status(404).json({error: 'This vacancy could not be found.'});
 
-    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+    const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
     const response = await requestDraft(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       JSON.stringify({
@@ -81,7 +81,6 @@ export default async function handler(req, res) {
         ]}],
         generationConfig: {
           maxOutputTokens: 1200,
-          thinkingConfig: {thinkingBudget: 0},
           responseMimeType: 'application/json',
           responseSchema: {
             type: 'OBJECT',
