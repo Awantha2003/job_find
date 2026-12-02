@@ -36,3 +36,11 @@ Run `supabase/telegram-alerts.sql` on the existing Supabase project. Start the b
 The Python collector in `worker/` is an optional locally runnable alternative requiring `DATABASE_URL` and `worker/requirements.txt`. Do not run it on a second schedule alongside the Edge Function unless intentionally replacing that schedule. Direct Postgres requires network access; use the correct Supabase session pooler where needed.
 
 Login is required to save application statuses. Email signup may require email confirmation, depending on Supabase Auth settings. Owner-based RLS policies prevent users reading each other's applications. A publishable key is safe in the browser only when RLS remains enabled.
+
+## Application email drafts
+
+Sign in to Firststep, open a vacancy, and choose **Draft an application email**. Select a CV PDF up to 2 MB and confirm the recipient from the original listing. Gemini receives the PDF and vacancy details only when you select **Generate with Gemini**. The selected file stays in browser memory between vacancies and is cleared on sign-out or reload.
+
+Set the server-only `GEMINI_API_KEY` on the Vercel project and redeploy. The API uses `gemini-2.5-flash` by default. Set `GEMINI_MODEL` to override it with a compatible model. Use Vercel's local runtime to test the API alongside the Vite app.
+
+After reviewing the editable draft, **Open Gmail compose** prefills the recipient, subject, and body. Attach the CV in Gmail and review before sending.
