@@ -84,3 +84,25 @@ export function parseRekiya(markdown: string, base: string): BoardJob[] {
     }];
   });
 }
+
+export function parseXpressJobs(json: string, base: string): BoardJob[] {
+  const records: unknown = JSON.parse(json);
+  if (!Array.isArray(records)) throw new Error('Unexpected XpressJobs response');
+  return records.flatMap(item => {
+    if (!item || !Number.isSafeInteger(item.jobId) || typeof item.jobTitle !== 'string'
+        || typeof item.organizationName !== 'string' || item.archived === true || item.published === false
+        || Date.parse(item.expiryDateOnWebsite) < Date.now()) return [];
+    const url = new URL(`/jobs/view/${item.jobId}`, base);
+    const title = item.jobTitle.trim();
+    const type = typeof item.jobType === 'string' ? item.jobType : '';
+    return [{
+      title,
+      company: item.organizationName.trim(),
+      location: typeof item.locations === 'string' ? item.locations.trim() : '',
+      description: typeof item.overview === 'string' ? item.overview : '',
+      date: typeof item.createdDate === 'string' ? item.createdDate : undefined,
+      earlyCareerBoard: /\binternship\b/i.test(type),
+      url: url.href,
+    }];
+  });
+}
