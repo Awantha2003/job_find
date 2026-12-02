@@ -10,6 +10,27 @@ const systemInstruction = [
   'Return only the subject and body. Do not include email addresses or recipients as separate fields.',
 ].join(' ');
 
+async function requestDraft(url, body, keys) {
+  for (const [index, key] of keys.entries()) {
+    const hasBackup = index + 1 < keys.length;
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
+        signal: AbortSignal.timeout(25000),
+        body,
+      });
+      if (hasBackup && [408, 429, 500, 502, 503, 504].includes(response.status)) {
+        await response.body?.cancel();
+        continue;
+      }
+      return response;
+    } catch (error) {
+      if (!hasBackup) throw error;
+    }
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.method !== 'POST') {
@@ -31,8 +52,9 @@ export default async function handler(req, res) {
     return res.status(400).json({error: 'Choose a valid CV PDF up to 2 MB.'});
   }
 
-  const geminiKey = process.env.GEMINI_API_KEY;
-  if (!geminiKey) return res.status(503).json({error: 'Gemini is awaiting configuration.'});
+  const keys = [...new Set([process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_BACKUP]
+    .map(key => key?.trim()).filter(Boolean))];
+  if (!keys.length) return res.status(503).json({error: 'Gemini is awaiting configuration.'});
 
   try {
     const db = createClient(
@@ -49,30 +71,26 @@ export default async function handler(req, res) {
     if (!job) return res.status(404).json({error: 'This vacancy could not be found.'});
 
     const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-    const response = await fetch(
+    const response = await requestDraft(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', 'x-goog-api-key': geminiKey},
-        signal: AbortSignal.timeout(25000),
-        body: JSON.stringify({
-          systemInstruction: {parts: [{text: systemInstruction}]},
-          contents: [{role: 'user', parts: [
-            {text: JSON.stringify({...job, description: job.description?.slice(0, 12000) || ''})},
-            {inlineData: {mimeType: 'application/pdf', data: cv}},
-          ]}],
-          generationConfig: {
-            maxOutputTokens: 1200,
-            thinkingConfig: {thinkingBudget: 0},
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: 'OBJECT',
-              properties: {subject: {type: 'STRING'}, body: {type: 'STRING'}},
-              required: ['subject', 'body'],
-            },
+      JSON.stringify({
+        systemInstruction: {parts: [{text: systemInstruction}]},
+        contents: [{role: 'user', parts: [
+          {text: JSON.stringify({...job, description: job.description?.slice(0, 12000) || ''})},
+          {inlineData: {mimeType: 'application/pdf', data: cv}},
+        ]}],
+        generationConfig: {
+          maxOutputTokens: 1200,
+          thinkingConfig: {thinkingBudget: 0},
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {subject: {type: 'STRING'}, body: {type: 'STRING'}},
+            required: ['subject', 'body'],
           },
-        }),
-      },
+        },
+      }),
+      keys,
     );
     if (response.status === 429) return res.status(429).json({error: 'Gemini is busy. Try again later.'});
     if (!response.ok) return res.status(502).json({error: 'Gemini could not generate a draft. Try again later.'});
