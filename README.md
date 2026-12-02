@@ -39,7 +39,7 @@ Login is required to save application statuses. Email signup may require email c
 
 ## Application email drafts
 
-Sign in to Firststep, open a vacancy, and choose **Draft an application email**. Select a CV PDF up to 2 MB and confirm the recipient from the original listing. Gemini receives the PDF and vacancy details only when you select **Generate with Gemini**. The selected file stays in browser memory between vacancies and is cleared on sign-out or reload.
+Apply `supabase/account-cv.sql` to enable private per-account CV storage. Sign in and open **My CV** to upload, replace, or remove a PDF up to 2 MB. Open a vacancy and choose **Draft an application email**. Firststep checks the application link, description, and accessible pages on the registered source domain for a recruitment address. Enter the address manually if none is identified. Generating a draft shares the saved CV and vacancy with Gemini.
 
 Set the server-only `GEMINI_API_KEY` on the Vercel project and redeploy. Optionally set `GEMINI_API_KEY_BACKUP` for a single automatic retry on transient provider or network failures. Keys in one Google project share quota. The API uses `gemini-3.5-flash-lite` by default. Set `GEMINI_MODEL` to override it with a compatible model. Use Vercel's local runtime to test the API alongside the Vite app.
 

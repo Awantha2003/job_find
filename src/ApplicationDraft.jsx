@@ -1,68 +1,49 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useState} from 'react';
 
 const emailPattern = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/i;
-const maxCvBytes = 2 * 1024 * 1024;
-
-function applicationEmail(job) {
-  const mailto = /^mailto:([^?]+)/i.exec(job.apply_url || '')?.[1];
-  if (mailto && emailPattern.test(mailto)) return mailto;
-  const address = (job.description || '').match(
-    /(?:apply|send|submit|email)\s+(?:(?:your|the)\s+)?(?:(?:cv|r[eé]sum[eé]|application)\s+)?(?:to|at)\s*:?\s*([\w.!#$%&'*+/=?^\x60{|}~-]+@[\w.-]+\.[a-z]{2,})/i,
-  )?.[1];
-  return address || '';
-}
-
-function encodeFile(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1]);
-    reader.onerror = () => reject(new Error('Could not read your CV.'));
-    reader.readAsDataURL(file);
-  });
-}
-
-export default function ApplicationDraft({job, getAccessToken, cv, setCv}) {
-  const [recipient, setRecipient] = useState(() => applicationEmail(job));
+export default function ApplicationDraft({job, getAccessToken, openCV, getCV}) {
+  const [recipient, setRecipient] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const picker = useRef(null);
-
-  function chooseFile(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    if (!/\.pdf$/i.test(file.name) || !file.size || file.size > maxCvBytes) {
-      setError('Choose a CV PDF up to 2 MB.');
-      event.target.value = '';
-      return;
+  const [opened, setOpened] = useState(false);
+  const [found, setFound] = useState(null);
+  const [needsCV, setNeedsCV] = useState(false);
+  useEffect(() => {
+    if (!opened) return;
+    const controller = new AbortController();
+    async function lookup() {
+      try {
+        const token = await getAccessToken();
+        const response = await fetch('/api/job-email?id=' + encodeURIComponent(job.id), {
+          headers: {Authorization: 'Bearer ' + token}, signal: controller.signal,
+        });
+        if (!response.ok) throw new Error();
+        const {email} = await response.json();
+        if (!controller.signal.aborted) {setFound(email || ''); setRecipient(email || '');}
+      } catch {
+        if (!controller.signal.aborted) setFound('');
+      }
     }
-    setCv(file);
-    setSubject('');
-    setBody('');
-    setError('');
-  }
-
-  function removeFile() {
-    setCv(null);
-    setSubject('');
-    setBody('');
-    setError('');
-    if (picker.current) picker.current.value = '';
-  }
+    lookup();
+    return () => controller.abort();
+  }, [opened, job.id]);
 
   async function generate(event) {
     event.preventDefault();
-    if (!cv || busy) return;
+    if (busy) return;
     setError('');
     setBusy(true);
     try {
+      const cv = await getCV();
+      if (!cv) {setNeedsCV(true); return;}
       const token = await getAccessToken();
       if (!token) throw new Error('Sign in again to create a draft.');
       const response = await fetch('/api/application-draft', {
         method: 'POST',
         headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
-        body: JSON.stringify({jobId: job.id, cv: await encodeFile(cv)}),
+        body: JSON.stringify({jobId: job.id, cv}),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || !result) throw new Error(result?.error || 'Could not create a draft.');
@@ -77,20 +58,17 @@ export default function ApplicationDraft({job, getAccessToken, cv, setCv}) {
 
   const gmail = new URL('https://mail.google.com/mail/');
   gmail.search = new URLSearchParams({view: 'cm', fs: '1', to: recipient.trim(), su: subject, body});
-  return <details className="application-draft">
+  return <details className="application-draft" onToggle={e => {if (e.currentTarget.open) setOpened(true)}}>
     <summary>Draft an application email</summary>
     <form onSubmit={generate}>
-      <label>CV PDF (up to 2 MB)
-        <input ref={picker} type="file" accept=".pdf,application/pdf" disabled={busy} onChange={chooseFile}/>
-      </label>
-      {cv && <div className="draft-file"><span>{cv.name}</span>
-        <button type="button" disabled={busy} onClick={removeFile}>Remove CV</button></div>}
-      <label>Application email
-        <input type="email" value={recipient} placeholder="Enter the address from the vacancy"
-          onChange={event => setRecipient(event.target.value)}/>
-      </label>
-      <p>Generating a draft shares your CV and the vacancy details with Gemini. Firststep keeps the selected PDF in this tab until you sign out or reload.</p>
-      <button type="submit" className="primary" disabled={!cv || busy}>
+      {found === null ? <p>Looking for the application email…</p> : found
+        ? <p>Send application to <strong>{found}</strong></p>
+        : <label>Application email not found. Enter the address manually.
+            <input type="email" required value={recipient} onChange={event => setRecipient(event.target.value)}/>
+          </label>}
+      <p>Generate a draft with your saved CV and this vacancy using Gemini.</p>
+      {needsCV && <button type="button" onClick={openCV}>Upload a CV in My CV</button>}
+      <button type="submit" className="primary" disabled={found === null || busy || needsCV}>
         {busy ? 'Generating…' : 'Generate with Gemini'}
       </button>
       {error && <p role="alert" className="form-message">{error}</p>}
