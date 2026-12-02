@@ -43,4 +43,4 @@ Apply `supabase/account-cv.sql` to enable private per-account CV storage. Sign i
 
 Set the server-only `GEMINI_API_KEY` on the Vercel project and redeploy. Optionally set `GEMINI_API_KEY_BACKUP` for a single automatic retry on transient provider or network failures. Keys in one Google project share quota. The API uses `gemini-3.5-flash-lite` by default. Set `GEMINI_MODEL` to override it with a compatible model. Use Vercel's local runtime to test the API alongside the Vite app.
 
-After reviewing the editable draft, **Open Gmail compose** prefills the recipient, subject, and body. Attach the CV in Gmail and review before sending.
+The editable draft uses short paragraphs and includes the personal portfolio URL when the CV identifies one. Download the .eml to keep the saved PDF attached. To create drafts directly in Gmail, enable Gmail API in Google Cloud, configure the consent screen for the gmail.compose scope, register the production site as an authorized JavaScript origin on a Web OAuth client, and set VITE_GOOGLE_CLIENT_ID to the public client ID before building. The user grants access when creating the draft and reviews it in Gmail before sending.
