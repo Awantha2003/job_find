@@ -1,10 +1,10 @@
-# Firststep — Sri Lanka early-career job finder
+# Firststep — Sri Lanka job finder
 
 React/Vite dashboard with Supabase Auth, PostgreSQL, and a Supabase Edge Function collector. Users can browse jobs, view original job links, and privately track application statuses. Clicking a source link does not automatically mark a job applied.
 
 ## Job collection
 
-Firststep displays individual, Sri Lanka-relevant tech internships, associate positions and entry-level vacancies. The feed orders jobs by the publisher's date when available and otherwise uses the time Firststep first found the listing. Open a job to view its information and its direct application link. Saved jobs can be removed with the bookmark button. Application status is tracked separately from opening an application page.
+Firststep collects Sri Lanka-relevant vacancies across career fields and experience levels. On registration, choose one or more fields and levels. Explore includes jobs matching both selections. Change them under Job preferences. Removing a job hides it from your personal Explore feed and preserves its tracking status. The feed orders jobs by the publisher's date when available and otherwise uses the time Firststep first found the listing. Open a job to view its information and its direct application link. Saved jobs can be removed with the bookmark button. Application status is tracked separately from opening an application page.
 
 - **Lanka.dev** runs through the existing `collect-jobs` function.
 - **ITPro.lk** is checked through its public jobs, internship and software engineering listings.
@@ -30,7 +30,7 @@ Run `supabase/telegram-alerts.sql` on the existing Supabase project. Start the b
 
 1. Install Node 20+ and run `npm ci`.
 2. Copy `.env.example` to `.env.local` and provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for your project. This repo defaults to the original project's public publishable key. Never put database passwords or service role keys in Vite variables or in Git.
-3. Apply `supabase/schema.sql` to a new Supabase project. Configure Auth email confirmations and Site URL / redirect URLs in the Supabase dashboard.
+3. Apply `supabase/schema.sql` and `supabase/explore-visibility.sql` to a new Supabase project. Configure Auth email confirmations and Site URL / redirect URLs in the Supabase dashboard.
 4. Run `npm run dev`; production build: `npm run build`.
 
 The Python collector in `worker/` is an optional locally runnable alternative requiring `DATABASE_URL` and `worker/requirements.txt`. Do not run it on a second schedule alongside the Edge Function unless intentionally replacing that schedule. Direct Postgres requires network access; use the correct Supabase session pooler where needed.

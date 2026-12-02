@@ -44,6 +44,7 @@ begin
     left join firststep_private.telegram_deliveries d on d.job_id=j.id
     where j.first_seen >= enabled_since
       and j.status='active' and j.level in ('Internship','Associate','Entry level')
+      and j.category in ('Software Engineering','Quality Assurance','Data & Analytics','Business Analysis','IT Support','Other IT')
       and coalesce(j.apply_url,j.job_url) ~ '^https?://'
       and d.delivered_at is null and coalesce(d.attempts,0)<5
       and (d.last_attempt is null or d.last_attempt < now()-interval '10 minutes')

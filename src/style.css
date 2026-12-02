@@ -69,3 +69,9 @@
 .draft-file button {
   flex-shrink: 0;
 }
+
+.career-choices {border:0;padding:0;margin:12px 0;text-align:left;display:flex;flex-wrap:wrap;gap:6px}
+.career-choices legend {font-weight:700;margin-bottom:6px}
+.modal .career-choices label {display:inline-flex;align-items:center;gap:5px;margin:0;border:1px solid #ddd;border-radius:8px;padding:5px 7px;font-size:12px}
+.modal .career-choices input {width:14px;height:14px;padding:0;margin:0}
+.modal:has(.career-choices) {max-height:90dvh;overflow:auto}
