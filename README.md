@@ -2,15 +2,23 @@
 
 React/Vite dashboard with Supabase Auth, PostgreSQL, and a Supabase Edge Function collector. Users can browse jobs, view original job links, and privately track application statuses. Clicking a source link does not automatically mark a job applied.
 
-## Careers directory
+## Job collection
 
-The [Careers directory](https://firststep-job-finder.vercel.app/#companies) lists 300 employer careers pages with source references and link-check status. Its data is stored in `src/companies.json` and can be browsed without an account. Employer pages in this directory open directly on the original site. Automated job collection coverage is listed below.
+Firststep displays individual, Sri Lanka-relevant tech internships, associate positions and entry-level vacancies. The feed orders jobs by the publisher's date when available and otherwise uses the time Firststep first found the listing. Open a job to view its information and its direct application link. Saved jobs can be removed with the bookmark button. Application status is tracked separately from opening an application page.
 
-## Current coverage
+- **Lanka.dev** runs through the existing `collect-jobs` function.
+- **ITPro.lk** is checked through its public jobs, internship and software engineering listings.
+- **intern.lk** is checked through its public IT/software listing and newest-jobs RSS feed.
+- **Employer career portals** are checked through structured job postings and supported job-detail links. The input file supplies 62 direct careers/ATS URLs. Search-result fallbacks need a direct employer or permitted feed before they can be monitored.
+- **TopJobs.lk** is recorded as restricted pending a verified automated-access policy or permitted feed.
 
-The live collector supports **Lanka.dev** only. It checks the upstream robots.txt, reads public jobs, excludes obvious senior roles, and shows experience-unclear jobs as `Unspecified`. Other company careers pages and job boards need individual, permitted adapters; they are not automatically monitored. Descriptions are a best-effort text extract and the original listing is authoritative. Last seen and source errors are tracked; a job is marked unknown rather than closed when it goes missing.
+Supabase Cron starts each batch on a five-minute schedule. Per-source access rules, publisher request limits, incomplete listings, and source availability affect coverage. The first scan imports matching jobs visible on supported endpoints. Subsequent scans update records by source and listing ID. The database stores one record per source and listing ID.
 
-A Supabase pg_cron job invokes the Edge Function every five minutes using pg_net and a private secret in Vault. Timing is best-effort and affected by source availability, network, runtime and plan limits. Current scheduled collector and project are already set up for the original deployment. To monitor another Supabase project, deploy `supabase/functions/collect-jobs/index.ts` with a fresh secret replacing `__DEPLOY_SECRET__`; configure the same secret in Vault and schedule a matching `x-collector-secret` request via pg_cron and pg_net. Never commit the deployed secret or service role key.
+### Set up the scanner
+
+1. Apply `supabase/job-feed.sql` and `supabase/job-feed-sources.sql` after the base schema. A second project may use its own approved source list.
+2. Set `firststep_collector_secret` in Supabase Vault. Deploy `supabase/functions/scan-sources` with platform JWT verification disabled so it can authenticate the scheduler using the Vault-backed request header. The RPC that checks this header is executable only by the service role.
+3. Apply `supabase/schedule-job-feed.sql` for the target project URL. The schedule invokes the worker while the website is closed.
 
 ## Local setup
 
