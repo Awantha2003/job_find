@@ -1,4 +1,4 @@
-import * as cheerio from 'npm:cheerio@1.0.0';
+import * as cheerio from 'npm:cheerio@1.0.0/slim';
 
 export type BoardJob = {
   title: string;

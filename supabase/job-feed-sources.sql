@@ -72,12 +72,10 @@ on conflict (id) do update
 set name=excluded.name,url=excluded.url,scan_method=excluded.scan_method,
     scan_batch=excluded.scan_batch,enabled=excluded.enabled;
 
--- Keep existing sources enabled unless the same URL is now configured above.
-update public.jf_sources previous set enabled=false
-where previous.scan_method='generic' and previous.id not like 'company\_%'
-  and exists (select 1 from public.jf_sources current
-    where current.id like 'company\_%'
-      and rtrim(previous.url,'/')=rtrim(current.url,'/'));
+-- Retain historical metadata, but schedule the workbook sources and the job boards.
+update public.jf_sources
+set enabled=false
+where scan_method='generic' and id not like 'company\_%';
 
 insert into public.jf_sources (id,name,url,scan_method,enabled,state,error)
 values ('topjobs','TopJobs.lk','https://topjobs.lk/','manual',false,'restricted',

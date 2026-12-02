@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.95.3';
-import * as cheerio from 'npm:cheerio@1.0.0';
+import * as cheerio from 'npm:cheerio@1.0.0/slim';
 import robotsParserModule from 'npm:robots-parser@3.0.1';
 import { parseITPro, parseInternLK, parseInternRSS, type BoardJob } from './boards.ts';
 // The platform injects this server-only key into Edge Functions at runtime.
@@ -45,7 +45,10 @@ function fromBoard(j:BoardJob,s:Source,stamp:string):Job|null {
   posted_at:postedAt(j.date)};
 }
 function structured($:cheerio.CheerioAPI):any[]{const out:any[]=[];function visit(x:any){if(!x||typeof x!=='object')return;if(Array.isArray(x)){x.forEach(visit);return}if(x['@type']==='JobPosting'||Array.isArray(x['@type'])&&x['@type'].includes('JobPosting'))out.push(x);if(x['@graph'])visit(x['@graph']);if(x.itemListElement)visit(x.itemListElement);if(x.item)visit(x.item)}$('script[type="application/ld+json"]').each((_i,el)=>{try{visit(JSON.parse($(el).html()||''))}catch{}});return out}
-function text(s:unknown){return cheerio.load(String(s||''),null,false).text().replace(/\s+/g,' ').trim().slice(0,8000)}
+function text(value:unknown){
+ const input=String(value||'').slice(0,24000);
+ return (input.includes('<')?cheerio.load(input,null,false).text():input).replace(/\s+/g,' ').trim().slice(0,8000);
+}
 function locationOf(j:any){let x=j.jobLocation||j.applicantLocationRequirements;if(Array.isArray(x))x=x[0];let a=x?.address||x;return typeof a==='string'?a:[a?.addressLocality,a?.addressRegion,a?.addressCountry?.name||a?.addressCountry].filter(Boolean).join(', ')||null}
 function parseJob(j:any,s:Source,base:string,stamp:string):Job|null {
  const title=text(j.title||j.name);
@@ -62,7 +65,15 @@ function parseJob(j:any,s:Source,base:string,stamp:string):Job|null {
  return {source:s.id,source_id:target.href,title,company,location:loc,description:desc,job_url:target.href,
   apply_url:target.href,...c,last_seen:stamp,status:'active',posted_at:postedAt(j.datePosted)};
 }
-async function get(url:string,timeout=9000){const r=await fetch(url,{headers:{'User-Agent':UA,'Accept':'text/html,application/json;q=0.9,*/*;q=0.5'},redirect:'manual',signal:AbortSignal.timeout(timeout)});if(!r.ok)throw new Error(`HTTP ${r.status}`);const reader=r.body?.getReader();
+async function get(url:string, allowed:(url:string)=>boolean, redirects=0):Promise<{r:Response,txt:string}>{
+ const r=await fetch(url,{headers:{'User-Agent':UA,'Accept':'text/html,application/json;q=0.9,*/*;q=0.5'},redirect:'manual',signal:AbortSignal.timeout(9000)});
+ if([301,302,303,307,308].includes(r.status)&&r.headers.has('location')&&redirects<2){
+  const next=new URL(r.headers.get('location')!,url);
+  await r.body?.cancel();
+  if(!allowed(next.href))throw new Error('Redirect outside the allowed source');
+  return get(next.href,allowed,redirects+1);
+ }
+ if(!r.ok){await r.body?.cancel();throw new Error(`HTTP ${r.status}`)}const reader=r.body?.getReader();
  if(!reader)throw new Error('Empty response');
  const decoder=new TextDecoder();
  let bytes=0,txt='';
@@ -70,7 +81,7 @@ async function get(url:string,timeout=9000){const r=await fetch(url,{headers:{'U
   const {done,value}=await reader.read();
   if(done)break;
   bytes+=value.byteLength;
-  if(bytes>3000000){await reader.cancel();throw new Error('Response too large')}
+  if(bytes>1800000){await reader.cancel();throw new Error('Response too large')}
   txt+=decoder.decode(value,{stream:true});
  }
  return {r,txt:txt+decoder.decode()}}
@@ -82,8 +93,9 @@ async function scan(db:any,s:Source){const stamp=new Date().toISOString();let st
  }}catch(e){throw new Error(`Cannot verify robots.txt: ${String(e)}`)}
  if(!robots.isAllowed(s.url,UA)){state='restricted';throw new Error('robots.txt disallows automated access')}
  const delay=robots.getCrawlDelay(UA);if(delay&&delay>300){state='restricted';throw new Error(`robots.txt crawl-delay is ${delay} seconds`)}
+ const allowed=(url:string)=>new URL(url).origin===origin && Boolean(robots.isAllowed(url,UA));
  if(s.scan_method==='itpro') await new Promise(resolve=>setTimeout(resolve,10000));
- const {r,txt}=await get(s.url);
+ const {r,txt}=await get(s.url,allowed);
  if(new URL(r.url).origin!==origin)throw new Error('Unexpected source host');
  if (s.scan_method==='itpro'||s.scan_method==='intern_board'||s.scan_method==='intern_rss') {
   const parse=s.scan_method==='itpro'?parseITPro:s.scan_method==='intern_board'?parseInternLK:parseInternRSS;
@@ -99,10 +111,10 @@ async function scan(db:any,s:Source){const stamp=new Date().toISOString();let st
  const $=cheerio.load(txt),structuredJobs=structured($);
  for(const j of structuredJobs){const x=parseJob(j,s,s.url,stamp);if(x)jobs.push(x)}
  const candidates:{url:string,title:string}[]=[];const dedup=new Set<string>();$('a[href]').each((_i,el)=>{const a=$(el);const href=a.attr('href')||'';if(!href||/^(javascript:|mailto:|tel:|#)/i.test(href))return;let u:URL;try{u=new URL(href,s.url)}catch{return}if(!['https:','http:'].includes(u.protocol)||u.origin!==origin||!robots.isAllowed(u.href,UA))return;const title=text(a.find('h1,h2,h3,h4,.jc-title').first().text()||a.text());if(title.length>140||!role.test(title)||senior.test(title)||!/(job|career|vacan|position|opening|recruit)/i.test(u.pathname))return;u.hash='';if(u.href===s.url||dedup.has(u.href))return;dedup.add(u.href);candidates.push({url:u.href,title})});
- if(candidates.length>6)partial=true;
+ if(candidates.length>3)partial=true;
  // A crawl delay applies between every request; skip detail pages rather than violate it.
  if(delay&&delay>0&&candidates.length){partial=true;error=`robots.txt specifies a ${delay}s crawl delay; detail pages require a dedicated adapter`}
- else for(const candidate of candidates.slice(0,6)){try{const d=await get(candidate.url);if(new URL(d.r.url).origin!==origin){partial=true;continue}const detail=cheerio.load(d.txt);const postings=structured(detail);for(const posting of postings){const j=parseJob(posting,s,candidate.url,stamp);if(j)jobs.push(j)}if(!postings.length){const heading=text(detail('h1').first().text());const description=text(detail('main').first().text()||detail('article').first().text());const c=classify(heading,description);if(c&&description.length>=100&&heading.toLowerCase()===candidate.title.toLowerCase())jobs.push({source:s.id,source_id:candidate.url,title:heading,company:s.name,location:null,description,job_url:candidate.url,apply_url:candidate.url,category:c.category,level:c.level,last_seen:stamp,status:'active'});else partial=true}}catch{partial=true}}
+ else for(const candidate of candidates.slice(0,3)){try{const d=await get(candidate.url,allowed);if(new URL(d.r.url).origin!==origin){partial=true;continue}const detail=cheerio.load(d.txt);const postings=structured(detail);for(const posting of postings){const j=parseJob(posting,s,candidate.url,stamp);if(j)jobs.push(j)}if(!postings.length){const heading=text(detail('h1').first().text());const description=text(detail('main').first().text()||detail('article').first().text());const c=classify(heading,description);if(c&&description.length>=100&&heading.toLowerCase()===candidate.title.toLowerCase())jobs.push({source:s.id,source_id:candidate.url,title:heading,company:s.name,location:null,description,job_url:candidate.url,apply_url:candidate.url,category:c.category,level:c.level,last_seen:stamp,status:'active'});else partial=true}}catch{partial=true}}
  jobs=await storeJobs(db,jobs);
  // A supported empty page must explicitly say so. Absence of matching links alone is inconclusive.
  const pageText=text($('main').text()||$('body').text());const explicitlyEmpty=/no (?:current |open |active )?(?:job )?(?:vacancies|openings|positions|jobs)|no jobs (?:found|available)|no current opportunities/i.test(pageText);
@@ -130,8 +142,11 @@ Deno.serve(async req=>{
  const body=await req.json().catch(()=>({}));
  const batch=body.batch;
  if(!Number.isInteger(batch)||batch<0||batch>11)return new Response('Invalid batch',{status:400});
+ const ids=body.ids;
+ if(!Array.isArray(ids)||!ids.length||ids.length>16||!ids.every(id=>typeof id==='string'&&/^[a-z0-9_]+$/.test(id)))
+  return new Response('Invalid source list',{status:400});
  const {data,error}=await db.from('jf_sources').select('id,name,url,scan_method,scan_batch')
-  .eq('enabled',true).neq('scan_method','manual').eq('scan_batch',batch);
+  .eq('enabled',true).neq('scan_method','manual').eq('scan_batch',batch).in('id',ids);
  if(error)return Response.json({error:error.message},{status:500});
  const results=[];
  // Separate walks by origin. A provider's publisher endpoints are requested sequentially.
