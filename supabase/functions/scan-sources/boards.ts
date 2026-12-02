@@ -90,7 +90,7 @@ export function parseXpressJobs(json: string, base: string): BoardJob[] {
   if (!Array.isArray(records)) throw new Error('Unexpected XpressJobs response');
   return records.flatMap(item => {
     if (!item || !Number.isSafeInteger(item.jobId) || typeof item.jobTitle !== 'string'
-        || typeof item.organizationName !== 'string' || item.archived === true || item.published === false
+        || typeof item.organizationName !== 'string' || item.archived === true
         || Date.parse(item.expiryDateOnWebsite) < Date.now()) return [];
     const url = new URL(`/jobs/view/${item.jobId}`, base);
     const title = item.jobTitle.trim();
