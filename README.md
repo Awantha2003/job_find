@@ -9,7 +9,7 @@ Firststep displays individual, Sri Lanka-relevant tech internships, associate po
 - **Lanka.dev** runs through the existing `collect-jobs` function.
 - **ITPro.lk** is checked through its public jobs, internship and software engineering listings.
 - **intern.lk** is checked through its public IT/software listing and newest-jobs RSS feed.
-- **Employer career portals** are checked through structured job postings and supported job-detail links. The input file supplies 62 direct careers/ATS URLs. Search-result fallbacks need a direct employer or permitted feed before they can be monitored.
+- **Employer career portals** are checked through structured job postings and supported job-detail links. The workbook supplies 62 direct careers/ATS URLs. Another 29 employers were matched to previously checked public careers pages. The remaining search-result fallbacks need a direct employer URL or permitted feed before they can be monitored.
 - **TopJobs.lk** is recorded as restricted pending a verified automated-access policy or permitted feed.
 
 Supabase Cron starts each batch on a five-minute schedule. Per-source access rules, publisher request limits, incomplete listings, and source availability affect coverage. The first scan imports matching jobs visible on supported endpoints. Subsequent scans update records by source and listing ID. The database stores one record per source and listing ID.
