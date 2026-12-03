@@ -156,3 +156,5 @@ body:has(.overlay) {overflow: hidden}
   .stats > div {padding: 0 10px; gap: 8px}
   .stats small {white-space: normal}
 }
+.section-title:has(.phone-alerts) {flex-wrap:wrap;gap:10px}
+.phone-alerts small {display:block;max-width:260px;margin-top:6px;color:#53665a}

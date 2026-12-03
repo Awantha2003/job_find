@@ -44,3 +44,9 @@ Apply `supabase/account-cv.sql` to enable private per-account CV storage. Sign i
 Set the server-only `GEMINI_API_KEY` on the Vercel project and redeploy. Optionally set `GEMINI_API_KEY_BACKUP` for a single automatic retry on transient provider or network failures. Keys in one Google project share quota. The API uses `gemini-3.5-flash-lite` by default. Set `GEMINI_MODEL` to override it with a compatible model. Use Vercel's local runtime to test the API alongside the Vite app.
 
 The editable draft uses short paragraphs and includes the personal portfolio URL when the CV identifies one. Download the .eml to keep the saved PDF attached. To create drafts directly in Gmail, enable Gmail API in Google Cloud, configure the consent screen for the gmail.compose scope, register the production site as an authorized JavaScript origin on a Web OAuth client, and set VITE_GOOGLE_CLIENT_ID to the public client ID before building. The user grants access when creating the draft and reviews it in Gmail before sending.
+
+## Phone notifications
+
+Sign in, select career fields and levels, then enable phone alerts in Explore and grant notification permission. On iOS 16.4+, add Firststep to the Home Screen and open that installed app before enabling alerts. New matching vacancies are queued when inserted, with a five-minute sender schedule. Applied and hidden vacancies are checked again before delivery. Push delivery timing depends on the browser and phone notification settings.
+
+Deploy send-job-push with its own collector-header authentication, apply supabase/job-push.sql, and store the VAPID private key in Vault as firststep_vapid_private. Its matching public key is in functions/_shared/push-key.js. Keep that key pair stable for existing subscriptions. Signing out disconnects phone alerts on that browser. Telegram requires firststep_telegram_bot_token and firststep_telegram_chat_id in Vault and a started private bot chat.
